@@ -6,22 +6,65 @@ import {
   normalizeScryfallCard,
   computeCardmarketPrice
 } from './api.js';
+import {
+  loadValidSetCodes,
+  computeDHashFromSource,
+  LocalArtIndex,
+  isTitleConsistentWithCard
+} from './scanner-engine.js';
 
 let mediaStream = null;
+let scanSessionId = 0;
 let scanLoopActive = false;
+let ocrBusy = false;
 let ocrWorker = null;
+let ocrLangKey = '';
 let currentRawScryfall = null;
 
-async function getOcrWorker() {
-  if (!ocrWorker && window.Tesseract) {
-    ocrWorker = await window.Tesseract.createWorker('eng+ita');
-    await ocrWorker.setParameters({ tessedit_pageseg_mode: '6' });
+const artIndex = new LocalArtIndex();
+
+function buildOcrLangs(defaultLang) {
+  const base = ['eng', 'ita'];
+  if (defaultLang && defaultLang !== 'auto') {
+    const map = { en: 'eng', it: 'ita', de: 'deu', fr: 'fra', es: 'spa', ja: 'jpn' };
+    const mapped = map[defaultLang];
+    if (mapped && !base.includes(mapped)) base.push(mapped);
+  }
+  return base.join('+');
+}
+
+async function getOcrWorker(defaultLang = 'auto') {
+  const langKey = buildOcrLangs(defaultLang);
+  if (!window.Tesseract) return null;
+
+  if (ocrWorker && ocrLangKey !== langKey) {
+    try { await ocrWorker.terminate(); } catch {}
+    ocrWorker = null;
+  }
+
+  if (!ocrWorker) {
+    ocrWorker = await window.Tesseract.createWorker(langKey);
+    await ocrWorker.setParameters({
+      tessedit_pageseg_mode: '6',
+      preserve_interword_spaces: '1'
+    });
+    ocrLangKey = langKey;
   }
   return ocrWorker;
 }
 
+export function registerArtHashes(records = []) {
+  for (const r of records) {
+    if (r?.scryfall_id && r?.dhash_hex) {
+      artIndex.upsert(r.scryfall_id, r.dhash_hex);
+    }
+  }
+}
+
 export function stopCamera() {
+  scanSessionId += 1;
   scanLoopActive = false;
+  ocrBusy = false;
   if (mediaStream) {
     mediaStream.getTracks().forEach((t) => t.stop());
     mediaStream = null;
@@ -31,6 +74,12 @@ export function stopCamera() {
 export async function mountScanner(container, { onSaved, showToast, openManual = false }) {
   stopCamera();
   const settings = await getSettings();
+
+  // Popola indice dHash locale dalle carte già salvate (se presente dhash_hex)
+  try {
+    const existing = await db.collection.toArray();
+    registerArtHashes(existing);
+  } catch {}
 
   if (openManual) {
     renderCardEditor(container, {
@@ -46,11 +95,25 @@ export async function mountScanner(container, { onSaved, showToast, openManual =
       <video id="scan-video" class="scanner-video" autoplay playsinline muted></video>
       <div class="scanner-guide">
         <div class="guide-zone">Titolo carta (auto lingua)</div>
-        <div class="guide-zone" style="width: 62%;">SET • N° (basso a sx)</div>
+        <div class="guide-zone" style="width: 72%;">SET • N° (basso a sx, incl. a/b/★)</div>
       </div>
     </div>
-    <div class="scanner-controls">
-      <input id="quick-search-input" class="input-text" type="text" placeholder="Cerca nome carta..." list="scan-suggestions" />
+    <div id="scan-confirm-banner" class="scan-confirm" style="display:none; margin:8px 0; padding:10px; border-radius:10px; background:rgba(0,0,0,0.06); align-items:center; justify-content:space-between; gap:8px;">
+      <span id="scan-confirm-text"></span>
+      <div style="display:flex; gap:6px;">
+        <button id="scan-confirm-yes" class="btn-primary" type="button">Conferma</button>
+        <button id="scan-confirm-no" class="btn-chip" type="button">Riprova</button>
+      </div>
+    </div>
+    <div class="scanner-controls" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <button id="snap-now-btn" class="btn-primary" type="button">Scatta ora</button>
+      <label class="btn-chip" style="cursor:pointer; margin:0;">
+        Foto/Galleria
+        <input id="gallery-file-input" type="file" accept="image/*" capture="environment" style="display:none;" />
+      </label>
+      <button id="toggle-scan-btn" class="btn-chip" type="button">Pausa</button>
+      <button id="torch-btn" class="btn-chip" type="button" disabled>Torcia</button>
+      <input id="quick-search-input" class="input-text" style="flex:1; min-width:160px;" type="text" placeholder="Cerca nome carta..." list="scan-suggestions" />
       <button id="quick-search-btn" class="btn-chip" type="button">Cerca</button>
       <datalist id="scan-suggestions"></datalist>
     </div>
@@ -61,10 +124,56 @@ export async function mountScanner(container, { onSaved, showToast, openManual =
   const statusEl = container.querySelector('#scan-status');
   const quickInput = container.querySelector('#quick-search-input');
   const datalist = container.querySelector('#scan-suggestions');
+  const snapBtn = container.querySelector('#snap-now-btn');
+  const fileInput = container.querySelector('#gallery-file-input');
+  const toggleBtn = container.querySelector('#toggle-scan-btn');
+  const torchBtn = container.querySelector('#torch-btn');
+  const bannerEl = container.querySelector('#scan-confirm-banner');
+  const bannerTextEl = container.querySelector('#scan-confirm-text');
+  const confirmYesBtn = container.querySelector('#scan-confirm-yes');
+  const confirmNoBtn = container.querySelector('#scan-confirm-no');
 
-  quickInput.addEventListener('input', async () => {
-    const list = await autocompleteCardName(quickInput.value);
-    datalist.innerHTML = list.slice(0, 8).map((n) => `<option value="${escapeHtml(n)}"></option>`).join('');
+  const scannerState = {
+    paused: false,
+    forceOnce: false,
+    pendingCard: null
+  };
+
+  function showConfirmation(card, reason) {
+    scannerState.pendingCard = card;
+    scannerState.paused = true;
+    toggleBtn.textContent = 'Riprendi';
+    bannerTextEl.textContent = `Rilevata: ${card.name} (${String(card.set_code || '').toUpperCase()} #${card.collector_number}) — ${reason}`;
+    bannerEl.style.display = 'flex';
+  }
+
+  function hideConfirmation() {
+    scannerState.pendingCard = null;
+    bannerEl.style.display = 'none';
+  }
+
+  confirmYesBtn.addEventListener('click', () => {
+    const card = scannerState.pendingCard;
+    hideConfirmation();
+    if (card) lockAndOpenEditor(container, card, { onSaved, showToast, settings });
+  });
+
+  confirmNoBtn.addEventListener('click', () => {
+    hideConfirmation();
+    scannerState.paused = false;
+    toggleBtn.textContent = 'Pausa';
+    statusEl.textContent = 'Ripresa scansione...';
+  });
+
+  let debounceTimer = null;
+  quickInput.addEventListener('input', () => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(async () => {
+      const q = quickInput.value.trim();
+      if (q.length < 2) return;
+      const list = await autocompleteCardName(q);
+      datalist.innerHTML = list.slice(0, 8).map((n) => `<option value="${escapeHtml(n)}"></option>`).join('');
+    }, 180);
   });
 
   container.querySelector('#quick-search-btn').addEventListener('click', async () => {
@@ -76,14 +185,26 @@ export async function mountScanner(container, { onSaved, showToast, openManual =
       statusEl.textContent = 'Carta non trovata.';
       return;
     }
-    stopCamera();
-    currentRawScryfall = raw;
-    renderCardEditor(container, normalizeScryfallCard(raw, { lang: raw.lang || 'it' }), { onSaved, showToast, settings });
+    lockAndOpenEditor(container, raw, { onSaved, showToast, settings });
   });
+
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    await recognizeStaticImageFile(file, statusEl, container, { onSaved, showToast, settings }, showConfirmation);
+  });
+
+  const sessionId = scanSessionId;
 
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        focusMode: { ideal: 'continuous' }
+      },
       audio: false
     });
     if (!settings.cameraConsent) {
@@ -91,83 +212,276 @@ export async function mountScanner(container, { onSaved, showToast, openManual =
     }
     video.srcObject = mediaStream;
     await video.play();
+
+    const track = mediaStream.getVideoTracks()[0];
+    const caps = track?.getCapabilities?.() || {};
+    let torchOn = false;
+    if (caps.torch) {
+      torchBtn.disabled = false;
+      torchBtn.addEventListener('click', async () => {
+        torchOn = !torchOn;
+        try {
+          await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+          torchBtn.textContent = torchOn ? 'Torcia ON' : 'Torcia';
+        } catch {
+          torchBtn.disabled = true;
+        }
+      });
+    }
+
     scanLoopActive = true;
-    runAutoScanLoop(video, statusEl, container, { onSaved, showToast, settings });
+    toggleBtn.addEventListener('click', () => {
+      hideConfirmation();
+      scannerState.paused = !scannerState.paused;
+      toggleBtn.textContent = scannerState.paused ? 'Riprendi' : 'Pausa';
+      statusEl.textContent = scannerState.paused ? 'Scansione in pausa.' : 'Scansione attiva...';
+    });
+
+    snapBtn.addEventListener('click', () => {
+      hideConfirmation();
+      scannerState.forceOnce = true;
+      scannerState.paused = false;
+      toggleBtn.textContent = 'Pausa';
+      statusEl.textContent = 'Acquisizione fotogramma ad alta priorità...';
+    });
+
+    runAutoScanLoop(video, statusEl, container, { onSaved, showToast, settings }, sessionId, scannerState, showConfirmation);
   } catch {
-    statusEl.textContent = 'Fotocamera non accessibile: usa la ricerca rapida o Manuale.';
+    statusEl.textContent = 'Fotocamera non accessibile: usa Foto/Galleria, ricerca rapida o Manuale.';
   }
 }
 
-function drawPreprocessedCrop(video, canvas, rx, ry, rw, rh) {
-  const vw = video.videoWidth;
-  const vh = video.videoHeight;
-  const sx = Math.floor(vw * rx);
-  const sy = Math.floor(vh * ry);
-  const sw = Math.floor(vw * rw);
-  const sh = Math.floor(vh * rh);
+function drawPreprocessedCrop(source, swSrc, shSrc, canvas, rx, ry, rw, rh, { contrast = 185, threshold = null } = {}) {
+  const sx = Math.max(0, Math.floor(swSrc * rx));
+  const sy = Math.max(0, Math.floor(shSrc * ry));
+  const sw = Math.max(1, Math.min(swSrc - sx, Math.floor(swSrc * rw)));
+  const sh = Math.max(1, Math.min(shSrc - sy, Math.floor(shSrc * rh)));
 
-  canvas.width = Math.min(1200, sw);
-  canvas.height = Math.max(60, Math.floor((canvas.width / sw) * sh));
+  const targetW = Math.min(1400, Math.max(480, sw));
+  canvas.width = targetW;
+  canvas.height = Math.max(70, Math.floor((targetW / sw) * sh));
+
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.filter = 'grayscale(100%) contrast(165%) brightness(110%)';
-  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  ctx.filter = `grayscale(100%) contrast(${contrast}%) brightness(112%)`;
+  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+  if (threshold !== null) {
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = d[i] >= threshold ? 255 : 0;
+      d[i] = d[i + 1] = d[i + 2] = v;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
 }
 
-async function runAutoScanLoop(video, statusEl, container, ctx) {
-  const cropCanvas = document.createElement('canvas');
-  const worker = await getOcrWorker();
-  const votes = new Map();
+function parseSetAndCollector(rawText) {
+  const cleaned = rawText
+    .replace(/[|]/g, ' ')
+    .replace(/[★☆✦✧]/g, 's')
+    .replace(/\s+/g, ' ')
+    .trim();
 
-  while (scanLoopActive) {
-    await new Promise((r) => setTimeout(r, 750));
-    if (!scanLoopActive || video.readyState < 2 || !worker) continue;
+  const m = cleaned.match(/\b([A-Za-z0-9]{2,5})\b[\s•·/:-]*0*([0-9]{1,4}[A-Za-z★s]?)\b/);
+  if (!m) return null;
+
+  const setCode = m[1].toLowerCase();
+  const collector = m[2].replace(/s$/i, '★').toLowerCase();
+  if (['the', 'and', 'for', 'ill', 'del', 'con', 'per', 'mtg'].includes(setCode)) return null;
+  return { setCode, collector };
+}
+
+function extractTitleCandidate(rawText) {
+  const lines = rawText
+    .split('\n')
+    .map((l) => l.replace(/[^\p{L}\p{N}\s'’,-]/gu, ' ').replace(/\s+/g, ' ').trim())
+    .filter((l) => l.length >= 3 && !/^\d+$/.test(l));
+  return lines[0] || '';
+}
+
+function lockAndOpenEditor(container, rawCard, ctx) {
+  stopCamera();
+  currentRawScryfall = rawCard;
+  renderCardEditor(container, normalizeScryfallCard(rawCard, { lang: rawCard.lang || 'it' }), ctx);
+}
+
+async function evaluateFrame(source, sw, sh, worker, validSets, defaultLang, votes, force, tick, statusEl) {
+  const bottomCanvas = document.createElement('canvas');
+  const topCanvas = document.createElement('canvas');
+
+  // ROI adattiva: standard vs ampia per borderless/showcase
+  const wideBottom = tick % 3 === 0;
+  drawPreprocessedCrop(
+    source, sw, sh, bottomCanvas,
+    wideBottom ? 0.04 : 0.08,
+    wideBottom ? 0.74 : 0.78,
+    wideBottom ? 0.92 : 0.68,
+    wideBottom ? 0.22 : 0.16,
+    { contrast: force ? 210 : 185, threshold: tick % 4 === 0 ? 155 : null }
+  );
+
+  const bottomRes = await worker.recognize(bottomCanvas);
+  const parsed = parseSetAndCollector(bottomRes?.data?.text || '');
+
+  drawPreprocessedCrop(source, sw, sh, topCanvas, 0.10, 0.06, 0.80, 0.14, {
+    contrast: force ? 200 : 175
+  });
+  const topRes = await worker.recognize(topCanvas);
+  const titleLine = extractTitleCandidate(topRes?.data?.text || '');
+
+  if (parsed && (!validSets || validSets.has(parsed.setCode))) {
+    statusEl.textContent = `Codice ${parsed.setCode.toUpperCase()} #${parsed.collector}...`;
+    const card = await fetchCardBySetNumber(parsed.setCode, parsed.collector, defaultLang);
+    if (card?.id) {
+      const consistent = isTitleConsistentWithCard(titleLine, card);
+      return {
+        card,
+        confidence: consistent ? 'high' : 'medium',
+        reason: consistent ? 'codice + titolo coerenti' : `titolo OCR "${titleLine}" da verificare`
+      };
+    }
+  }
+
+  if (titleLine) {
+    statusEl.textContent = `Lettura titolo: "${titleLine}"`;
+    let card = await searchCardByName(titleLine, defaultLang);
+    if (!card?.id && titleLine.length >= 4) {
+      const suggestions = await autocompleteCardName(titleLine);
+      if (suggestions?.[0]) {
+        card = await searchCardByName(suggestions[0], defaultLang);
+      }
+    }
+    if (card?.id) {
+      const key = card.oracle_id || card.id;
+      const now = Date.now();
+      for (const [k, v] of votes.entries()) {
+        if (now - v.lastTs > 4500) votes.delete(k);
+      }
+      const prev = votes.get(key) || { count: 0, lastTs: now, card };
+      prev.count += force ? 2 : 1;
+      prev.lastTs = now;
+      prev.card = card;
+      votes.set(key, prev);
+
+      if (prev.count >= 2 || (force && titleLine.length >= 4)) {
+        return { card: prev.card, confidence: 'high', reason: 'consenso titolo' };
+      }
+    }
+  }
+
+  // Fallback dHash su art_crop se disponibile nell'indice locale
+  const artHash = computeDHashFromSource(source, {
+    sx: Math.floor(sw * 0.10),
+    sy: Math.floor(sh * 0.20),
+    sw: Math.floor(sw * 0.80),
+    sh: Math.floor(sh * 0.48)
+  });
+  const match = artIndex.bestMatch(artHash, 10);
+  if (match) {
+    const localCard = await db.collection.where('scryfall_id').equals(match.id).first();
+    if (localCard) {
+      return {
+        card: {
+          id: localCard.scryfall_id,
+          name: localCard.name,
+          mana_cost: localCard.mana_cost,
+          colors: localCard.colors ? localCard.colors.split('') : [],
+          set: localCard.set_code,
+          collector_number: localCard.collector_number,
+          rarity: localCard.rarity,
+          lang: localCard.lang,
+          image_uris: { normal: localCard.image_url }
+        },
+        confidence: 'medium',
+        reason: `match visivo dHash (dist. ${match.dist})`
+      };
+    }
+  }
+
+  return null;
+}
+
+async function recognizeStaticImageFile(file, statusEl, container, ctx, showConfirmation) {
+  const worker = await getOcrWorker(ctx.settings.defaultLang);
+  if (!worker) {
+    statusEl.textContent = 'OCR non disponibile.';
+    return;
+  }
+  const validSets = await loadValidSetCodes();
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await new Promise((res, rej) => {
+      img.onload = res;
+      img.onerror = rej;
+    });
+    statusEl.textContent = 'Analisi foto ad alta risoluzione...';
+    const votes = new Map();
+    const result = await evaluateFrame(img, img.naturalWidth, img.naturalHeight, worker, validSets, ctx.settings.defaultLang, votes, true, 1, statusEl);
+    if (!result?.card) {
+      statusEl.textContent = 'Carta non riconosciuta dalla foto: usa ricerca rapida o Manuale.';
+      return;
+    }
+    if (result.confidence === 'high') {
+      lockAndOpenEditor(container, result.card, ctx);
+    } else {
+      showConfirmation(result.card, result.reason);
+    }
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function runAutoScanLoop(video, statusEl, container, ctx, sessionId, scannerState, showConfirmation) {
+  const worker = await getOcrWorker(ctx.settings.defaultLang);
+  if (!worker) {
+    statusEl.textContent = 'OCR non disponibile: usa Foto/Galleria, ricerca rapida o Manuale.';
+    return;
+  }
+
+  const validSets = await loadValidSetCodes();
+  const votes = new Map();
+  let tick = 0;
+
+  while (scanLoopActive && sessionId === scanSessionId) {
+    const force = scannerState.forceOnce;
+    scannerState.forceOnce = false;
+
+    await new Promise((r) => setTimeout(r, force ? 50 : 380));
+    if (!scanLoopActive || sessionId !== scanSessionId) return;
+    if (scannerState.paused || ocrBusy || video.readyState < 2) continue;
+
+    ocrBusy = true;
+    tick += 1;
 
     try {
-      // 1) Banda inferiore sinistra (SET + Numero collezionista)
-      drawPreprocessedCrop(video, cropCanvas, 0.12, 0.80, 0.55, 0.13);
-      const bottomRes = await worker.recognize(cropCanvas);
-      const bottomText = (bottomRes?.data?.text || '').trim();
-      const setNum = bottomText.match(/\b([A-Za-z0-9]{3,4})\b[\s•·/-]*0*(\d{1,4})\b/);
+      const result = await evaluateFrame(
+        video, video.videoWidth, video.videoHeight,
+        worker, validSets, ctx.settings.defaultLang, votes, force, tick, statusEl
+      );
+      if (!scanLoopActive || sessionId !== scanSessionId) return;
 
-      if (setNum) {
-        statusEl.textContent = `Trovato codice ${setNum[1].toUpperCase()} #${setNum[2]}...`;
-        const card = await fetchCardBySetNumber(setNum[1], setNum[2], ctx.settings.defaultLang);
-        if (card?.id && scanLoopActive) {
-          stopCamera();
-          currentRawScryfall = card;
-          renderCardEditor(container, normalizeScryfallCard(card, { lang: card.lang || 'it' }), ctx);
+      if (result?.card) {
+        if (result.confidence === 'high') {
+          lockAndOpenEditor(container, result.card, ctx);
           return;
         }
+        showConfirmation(result.card, result.reason);
+        return;
       }
-
-      // 2) Banda superiore (Titolo in qualsiasi lingua)
-      drawPreprocessedCrop(video, cropCanvas, 0.14, 0.08, 0.72, 0.12);
-      const topRes = await worker.recognize(cropCanvas);
-      const titleLine = (topRes?.data?.text || '')
-        .split('\n')
-        .map((l) => l.replace(/[^\p{L}\p{N}\s'’,-]/gu, '').trim())
-        .find((l) => l.length >= 3);
-
-      if (titleLine) {
-        statusEl.textContent = `Lettura: "${titleLine}"`;
-        const card = await searchCardByName(titleLine, ctx.settings.defaultLang);
-        if (card?.id) {
-          const nextVotes = (votes.get(card.id) || 0) + 1;
-          votes.set(card.id, nextVotes);
-          if (nextVotes >= 2 && scanLoopActive) {
-            stopCamera();
-            currentRawScryfall = card;
-            renderCardEditor(container, normalizeScryfallCard(card, { lang: card.lang || 'it' }), ctx);
-            return;
-          }
-        }
-      }
-    } catch {}
+    } catch {
+      // Ignora errori transitori del singolo frame
+    } finally {
+      ocrBusy = false;
+    }
   }
 }
 
-export async function renderCardEditor(container, cardData, { onSaved, showToast, existingRecord = null }) {
+export async function renderCardEditor(container, cardData, { onSaved, showToast, existingRecord = null, settings = null }) {
   const folders = await db.folders.toArray();
+  const activeLang = cardData.lang || settings?.defaultLang || 'it';
 
   container.innerHTML = `
     <div class="card-editor">
@@ -175,7 +489,7 @@ export async function renderCardEditor(container, cardData, { onSaved, showToast
         <img id="ed-img" src="${escapeHtml(cardData.image_url)}" alt="Anteprima carta" />
         <div>
           <strong id="ed-preview-title">${escapeHtml(cardData.name || 'Nuova carta')}</strong>
-          <p id="ed-preview-meta" class="muted">${escapeHtml((cardData.set_code || '').toUpperCase())} #${escapeHtml(cardData.collector_number)} • ${escapeHtml((cardData.lang || '').toUpperCase())}</p>
+          <p id="ed-preview-meta" class="muted">${escapeHtml((cardData.set_code || '').toUpperCase())} #${escapeHtml(cardData.collector_number)} • ${escapeHtml(activeLang.toUpperCase())}</p>
           <p id="ed-preview-price" style="margin:6px 0 0; font-weight:700; color:var(--accent);">€ ${Number(cardData.price_eur || 0).toFixed(2)} (Cardmarket)</p>
         </div>
       </div>
@@ -212,7 +526,7 @@ export async function renderCardEditor(container, cardData, { onSaved, showToast
           <label for="ed-lang">Lingua</label>
           <select id="ed-lang" class="input-select">
             ${[['it','IT'],['en','EN'],['de','DE'],['fr','FR'],['es','ES'],['ja','JA']]
-              .map(([code, lbl]) => `<option value="${code}" ${cardData.lang === code ? 'selected' : ''}>${lbl}</option>`).join('')}
+              .map(([code, lbl]) => `<option value="${code}" ${activeLang === code ? 'selected' : ''}>${lbl}</option>`).join('')}
           </select>
         </div>
         <div class="field-group">
