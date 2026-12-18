@@ -1,4 +1,5 @@
 import { db } from './db.js';
+import { renderCardEditor } from './scanner.js';
 
 const uiState = {
   tab: 'collection', // 'collection' | 'wishlist' | 'folders'
@@ -15,6 +16,32 @@ const uiState = {
     set_code: new Set()
   }
 };
+
+function openCardModal(item, container, { showToast }) {
+  const modal = document.querySelector('#card-modal');
+  const body = document.querySelector('#card-modal-body');
+  if (!modal || !body) return;
+
+  modal.classList.remove('hidden');
+
+  const closeModal = () => {
+    modal.classList.add('hidden');
+    body.innerHTML = '';
+  };
+
+  modal.onclick = (e) => {
+    if (e.target === modal) closeModal();
+  };
+
+  renderCardEditor(body, item, {
+    existingRecord: item,
+    showToast,
+    onSaved: () => {
+      closeModal();
+      renderCollectionView(container, { showToast });
+    }
+  });
+}
 
 export async function renderCollectionView(container, { showToast }) {
   const [allCards, wishlistCards, folders] = await Promise.all([
@@ -188,7 +215,7 @@ function renderFilterPanel(availableSets, availableLangs, folders) {
       ${uiState.tab === 'collection' && folders.length ? `
         <div class="chip-row">
           <span class="chip-label">Cartella</span>
-          <select id="filter-folder-select" class="input-select" style="width:100%;">
+          <select id="filter-folder-select" class="input-select">
             <option value="">Tutte le cartelle</option>
             ${folders.map((f) => `<option value="${f.id}" ${String(uiState.folderId) === String(f.id) ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}
           </select>
@@ -253,8 +280,7 @@ function paintCardsList(container, allCards, wishlistCards, { showToast }) {
     if (uiState.filters.set_code.size && !uiState.filters.set_code.has(c.set_code)) return false;
     if (uiState.filters.colors.size) {
       const cardCols = (c.colors || 'C').split('');
-      const hasMatch = cardCols.some((col) => uiState.filters.colors.has(col));
-      if (!hasMatch) return false;
+      if (!cardCols.some((col) => uiState.filters.colors.has(col))) return false;
     }
     if (q) {
       const hay = `${c.name} ${c.set_code} ${c.collector_number} ${c.mana_cost} ${c.rarity} ${c.condition} ${c.lang}`.toLowerCase();
@@ -263,7 +289,6 @@ function paintCardsList(container, allCards, wishlistCards, { showToast }) {
     return true;
   });
 
-  // Raggruppa doppioni SOLO in collezione
   const items = uiState.tab === 'collection'
     ? groupDuplicates(filtered)
     : filtered.map((c) => ({ ...c, count: 1 }));
@@ -279,7 +304,7 @@ function paintCardsList(container, allCards, wishlistCards, { showToast }) {
         ${items
           .map(
             (item) => `
-            <div class="card-tile" data-del-id="${item.id}">
+            <div class="card-tile" data-card-id="${item.id}">
               ${item.count > 1 ? `<span class="dup-badge">x${item.count}</span>` : ''}
               <img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.name)}" loading="lazy" />
               <div class="card-tile-name">${escapeHtml(item.name)}</div>
@@ -295,7 +320,7 @@ function paintCardsList(container, allCards, wishlistCards, { showToast }) {
         ${items
           .map(
             (item) => `
-            <div class="card-row">
+            <div class="card-row" data-card-id="${item.id}">
               <img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.name)}" loading="lazy" />
               <div class="card-row-info">
                 <div class="card-row-title">
@@ -314,8 +339,19 @@ function paintCardsList(container, allCards, wishlistCards, { showToast }) {
     `;
   }
 
+  out.querySelectorAll('[data-card-id]').forEach((el) => {
+    el.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-remove-card]')) return;
+      if (uiState.tab !== 'collection') return;
+      const id = Number(el.dataset.cardId);
+      const record = await db.collection.get(id);
+      if (record) openCardModal(record, container, { showToast });
+    });
+  });
+
   out.querySelectorAll('[data-remove-card]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
       const id = Number(btn.dataset.removeCard);
       const table = uiState.tab === 'wishlist' ? db.wishlist : db.collection;
       await table.delete(id);
