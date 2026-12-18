@@ -79,13 +79,10 @@ async function syncSettingsUI() {
   const settings = await getSettings();
   document.documentElement.setAttribute('data-theme', settings.darkTheme ? 'dark' : 'light');
 
-  const darkToggle = document.querySelector('#setting-dark-theme');
-  const reminderToggle = document.querySelector('#setting-backup-reminder');
-  const langSelect = document.querySelector('#setting-default-lang');
-
-  darkToggle.checked = Boolean(settings.darkTheme);
-  reminderToggle.checked = Boolean(settings.backupReminder);
-  langSelect.value = settings.defaultLang || 'it';
+  document.querySelector('#setting-dark-theme').checked = Boolean(settings.darkTheme);
+  document.querySelector('#setting-camera-consent').checked = Boolean(settings.cameraConsent);
+  document.querySelector('#setting-backup-reminder').checked = Boolean(settings.backupReminder);
+  document.querySelector('#setting-default-lang').value = settings.defaultLang || 'auto';
 
   const [colCount, wishCount, deckCount] = await Promise.all([
     db.collection.count(),
@@ -104,20 +101,23 @@ async function init() {
     document.querySelector('#backup-banner').classList.remove('hidden');
   }
 
-  // Navigazione bottoni Home e Torna alla Home
   document.querySelectorAll('[data-route]').forEach((btn) => {
     btn.addEventListener('click', () => navigate(btn.dataset.route));
   });
 
   document.querySelector('#open-settings-btn').addEventListener('click', () => navigate('settings'));
   document.querySelector('#fab-scan-btn').addEventListener('click', () => navigate('scan'));
-  document.querySelector('#open-scan-from-col').addEventListener('click', () => navigate('scan'));
+  document.querySelector('#fab-collection-scan-btn').addEventListener('click', () => navigate('scan'));
   document.querySelector('#manual-card-btn').addEventListener('click', () => navigate('scan', { manual: true }));
 
-  // Impostazioni
   document.querySelector('#setting-dark-theme').addEventListener('change', async (e) => {
     await setSetting('darkTheme', e.target.checked);
     document.documentElement.setAttribute('data-theme', e.target.checked ? 'dark' : 'light');
+  });
+
+  document.querySelector('#setting-camera-consent').addEventListener('change', async (e) => {
+    await setSetting('cameraConsent', e.target.checked);
+    showToast(e.target.checked ? 'Consenso fotocamera salvato' : 'Consenso fotocamera disattivato');
   });
 
   document.querySelector('#setting-backup-reminder').addEventListener('change', async (e) => {
@@ -127,7 +127,7 @@ async function init() {
 
   document.querySelector('#setting-default-lang').addEventListener('change', async (e) => {
     await setSetting('defaultLang', e.target.value);
-    showToast('Lingua predefinita aggiornata');
+    showToast('Lingua scan predefinita aggiornata');
   });
 
   document.querySelector('#export-json-btn').addEventListener('click', triggerJsonDownload);
