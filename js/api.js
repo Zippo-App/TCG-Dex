@@ -2,19 +2,13 @@ const SCRYFALL_BASE = 'https://api.scryfall.com';
 const SCRYFALL_HEADERS = { Accept: 'application/json' };
 
 export const CONDITION_MULTIPLIERS = {
-  MT: 1.15,
-  NM: 1.0,
-  EX: 0.85,
-  GD: 0.7,
-  LP: 0.55,
-  PL: 0.4,
-  PO: 0.25
+  MT: 1.15, NM: 1.0, EX: 0.85, GD: 0.7, LP: 0.55, PL: 0.4, PO: 0.25
 };
 
 let lastRequestTime = 0;
 async function politeFetch(url) {
   const now = Date.now();
-  const wait = Math.max(0, 110 - (now - lastRequestTime));
+  const wait = Math.max(0, 90 - (now - lastRequestTime));
   if (wait) await new Promise((r) => setTimeout(r, wait));
   lastRequestTime = Date.now();
   const res = await fetch(url, { headers: SCRYFALL_HEADERS });
@@ -33,35 +27,34 @@ export function computeCardmarketPrice(card, { foil = false, condition = 'NM' } 
     ? parseFloat(card.prices?.eur_foil || card.prices?.eur || '0')
     : parseFloat(card.prices?.eur || card.prices?.eur_foil || '0');
   if (!Number.isFinite(raw) || raw <= 0) return 0;
-  const mult = CONDITION_MULTIPLIERS[condition] ?? 1.0;
-  return Number((raw * mult).toFixed(2));
+  return Number((raw * (CONDITION_MULTIPLIERS[condition] ?? 1.0)).toFixed(2));
 }
 
-export async function fetchCardBySetNumber(setCode, collectorNumber, lang = 'it') {
-  const setClean = encodeURIComponent(String(setCode || '').trim().toLowerCase());
-  const numClean = encodeURIComponent(String(collectorNumber || '').trim());
-  const langClean = encodeURIComponent(String(lang || 'en').trim().toLowerCase());
+export async function fetchCardBySetNumber(setCode, collectorNumber, lang = 'auto') {
+  const s = encodeURIComponent(String(setCode || '').trim().toLowerCase());
+  const n = encodeURIComponent(String(collectorNumber || '').trim());
+  const pref = lang && lang !== 'auto' ? [lang.toLowerCase(), 'it', 'en'] : ['it', 'en'];
 
-  if (langClean !== 'en') {
+  for (const l of [...new Set(pref)]) {
     try {
-      return await politeFetch(`${SCRYFALL_BASE}/cards/${setClean}/${numClean}/${langClean}`);
-    } catch {
-      // Fallback su stampa inglese se la lingua non esiste per quel numero
-    }
+      return await politeFetch(`${SCRYFALL_BASE}/cards/${s}/${n}/${encodeURIComponent(l)}`);
+    } catch {}
   }
-  return politeFetch(`${SCRYFALL_BASE}/cards/${setClean}/${numClean}`);
+  return politeFetch(`${SCRYFALL_BASE}/cards/${s}/${n}`);
 }
 
-export async function searchCardByName(name, lang = 'it') {
+export async function searchCardByName(name, lang = 'auto') {
   const qName = String(name || '').trim();
   if (!qName) return null;
 
-  const queries = [
-    `!"${qName}" lang:${lang}`,
-    `"${qName}" lang:${lang}`,
-    `!"${qName}"`,
-    `"${qName}"`
-  ];
+  const langs = lang && lang !== 'auto' ? [lang.toLowerCase(), 'it', 'en'] : ['it', 'en'];
+  const queries = [];
+
+  for (const l of [...new Set(langs)]) {
+    queries.push(`!"${qName}" lang:${l}`);
+    queries.push(`"${qName}" lang:${l}`);
+  }
+  queries.push(`!"${qName}"`, `"${qName}"`);
 
   for (const q of queries) {
     try {
@@ -69,11 +62,15 @@ export async function searchCardByName(name, lang = 'it') {
         `${SCRYFALL_BASE}/cards/search?q=${encodeURIComponent(q)}&unique=prints&order=released`
       );
       if (data.data?.length) return data.data[0];
-    } catch {
-      // continua con query successiva
-    }
+    } catch {}
   }
-  return null;
+
+  // Fuzzy fallback inglese (molto tollerante a errori OCR)
+  try {
+    return await politeFetch(`${SCRYFALL_BASE}/cards/named?fuzzy=${encodeURIComponent(qName)}`);
+  } catch {
+    return null;
+  }
 }
 
 export async function autocompleteCardName(query) {
