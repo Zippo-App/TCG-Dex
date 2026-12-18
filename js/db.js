@@ -1,8 +1,7 @@
 const DexieLib = window.Dexie;
-
 export const db = new DexieLib('MTGToolkitDB');
 
-db.version(1).stores({
+db.version(2).stores({
   collection: '++id, scryfall_id, name, set_code, collector_number, lang, foil, condition, rarity, folder_id, dup_key, updated_at',
   wishlist: '++id, scryfall_id, name, set_code, collector_number, lang, foil, condition, rarity, added_at',
   folders: '++id, name, created_at',
@@ -14,9 +13,11 @@ db.version(1).stores({
 
 const DEFAULT_SETTINGS = {
   darkTheme: true,
+  cameraConsent: false,
   backupReminder: true,
-  defaultLang: 'it',
-  lastBackupAt: null
+  defaultLang: 'auto',
+  lastBackupAt: null,
+  lastCardAddedAt: null
 };
 
 export async function getSettings() {
@@ -29,13 +30,13 @@ export async function setSetting(key, value) {
   await db.settings.put({ key, value });
 }
 
+export async function markCardAddedToCollection() {
+  await setSetting('lastCardAddedAt', Date.now());
+}
+
 export async function requestPersistentStorage() {
   if (navigator.storage?.persist) {
-    try {
-      return await navigator.storage.persist();
-    } catch {
-      return false;
-    }
+    try { return await navigator.storage.persist(); } catch { return false; }
   }
   return false;
 }
@@ -51,7 +52,7 @@ export function buildDupKey(card) {
 
 export async function exportDatabaseJSON() {
   const payload = {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     collection: await db.collection.toArray(),
     wishlist: await db.wishlist.toArray(),
@@ -70,14 +71,7 @@ export async function importDatabaseJSON(jsonText) {
   if (!data || typeof data !== 'object') throw new Error('File JSON non valido');
 
   await db.transaction(
-    'rw',
-    db.collection,
-    db.wishlist,
-    db.folders,
-    db.decks,
-    db.deckCards,
-    db.tournaments,
-    db.settings,
+    'rw', db.collection, db.wishlist, db.folders, db.decks, db.deckCards, db.tournaments, db.settings,
     async () => {
       const tables = [
         ['collection', db.collection],
@@ -104,7 +98,15 @@ export async function shouldShowBackupReminder() {
   if (!settings.backupReminder) return false;
   const count = await db.collection.count();
   if (count === 0) return false;
-  if (!settings.lastBackupAt) return true;
+
+  const anchor = settings.lastCardAddedAt || settings.lastBackupAt;
+  if (!anchor) return false;
+
   const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-  return Date.now() - settings.lastBackupAt > sevenDaysMs;
+  const elapsedSinceCard = Date.now() - anchor;
+  if (elapsedSinceCard < sevenDaysMs) return false;
+
+  // Se hai fatto backup dopo l'ultima carta aggiunta, non avvisa
+  if (settings.lastBackupAt && settings.lastBackupAt >= anchor) return false;
+  return true;
 }
