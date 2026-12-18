@@ -1,0 +1,1311 @@
+<!DOCTYPE html>
+<html lang="it" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MTG Mana Quiz — Combinazioni di Colore</title>
+    <!-- Caricamento Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Inter e Cinzel (per richiamo elegante all'estetica fantasy/MTG) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Cinzel', 'serif'],
+                    },
+                    colors: {
+                        mtg: {
+                            bg: '#0c0e14',
+                            card: '#151923',
+                            cardHover: '#1d2230',
+                            border: '#283044',
+                            gold: '#d4af37',
+                            goldLight: '#f3d06b',
+                            goldDark: '#9e7f1e',
+                        }
+                    },
+                    animation: {
+                        'fade-in': 'fadeIn 0.25s ease-out forwards',
+                        'pop': 'popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+                        'shake': 'shake 0.4s cubic-bezier(.36,.07,.19,.97) both',
+                    },
+                    keyframes: {
+                        fadeIn: {
+                            '0%': { opacity: '0', transform: 'translateY(8px)' },
+                            '100%': { opacity: '1', transform: 'translateY(0)' },
+                        },
+                        popIn: {
+                            '0%': { transform: 'scale(0.95)', opacity: '0.8' },
+                            '100%': { transform: 'scale(1)', opacity: '1' },
+                        },
+                        shake: {
+                            '10%, 90%': { transform: 'translate3d(-1px, 0, 0)' },
+                            '20%, 80%': { transform: 'translate3d(2px, 0, 0)' },
+                            '30%, 50%, 70%': { transform: 'translate3d(-4px, 0, 0)' },
+                            '40%, 60%': { transform: 'translate3d(4px, 0, 0)' }
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Stili custom per gli switch stile iOS e dettagli visivi dei simboli mana */
+        body {
+            background-color: #0c0e14;
+            background-image: 
+                radial-gradient(circle at 15% 15%, rgba(212, 175, 55, 0.06) 0%, transparent 45%),
+                radial-gradient(circle at 85% 85%, rgba(59, 130, 246, 0.06) 0%, transparent 45%);
+            min-height: 100vh;
+            color: #f1f5f9;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* iOS Toggle Switch */
+        .ios-switch {
+            position: relative;
+            display: inline-block;
+            width: 52px;
+            height: 30px;
+            flex-shrink: 0;
+        }
+        .ios-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        .ios-slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #2c3448;
+            transition: .28s cubic-bezier(0.4, 0.0, 0.2, 1);
+            border-radius: 34px;
+            border: 1px solid #3c4661;
+        }
+        .ios-slider:before {
+            position: absolute;
+            content: "";
+            height: 24px;
+            width: 24px;
+            left: 2px;
+            bottom: 2px;
+            background-color: #ffffff;
+            transition: .28s cubic-bezier(0.4, 0.0, 0.2, 1);
+            border-radius: 50%;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+        }
+        input:checked + .ios-slider {
+            background-color: #22c55e; /* Verde iOS */
+            border-color: #16a34a;
+        }
+        input:checked + .ios-slider.gold-accent {
+            background-color: #d4af37;
+            border-color: #b59224;
+        }
+        input:checked + .ios-slider:before {
+            transform: translateX(22px);
+        }
+
+        /* Ombra e brillantezza simboli mana */
+        .mana-shadow {
+            filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+        }
+        .mana-selected-glow {
+            box-shadow: 0 0 0 3px #d4af37, 0 0 18px rgba(212, 175, 55, 0.55);
+            transform: translateY(-3px) scale(1.06);
+        }
+
+        /* Scrollbar discreta */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0c0e14;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #283044;
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-between p-4 sm:p-6 selection:bg-mtg-gold selection:text-black">
+
+    <!-- HEADER COMPATTO -->
+    <header class="w-full max-w-2xl flex items-center justify-between py-2 mb-4">
+        <div class="flex items-center gap-2.5 cursor-pointer" onclick="confirmReturnHome()">
+            <div class="w-9 h-9 rounded-full bg-gradient-to-br from-mtg-goldLight via-mtg-gold to-mtg-goldDark flex items-center justify-center shadow-lg shadow-mtg-gold/20 text-mtg-bg font-display font-extrabold text-lg">
+                M
+            </div>
+            <div>
+                <h1 class="font-display font-bold text-lg sm:text-xl tracking-wide text-slate-100 leading-tight">
+                    MTG <span class="text-mtg-gold">Mana Quiz</span>
+                </h1>
+                <p class="text-[11px] text-slate-400 hidden sm:block">Gilde, Frammenti, Clan & Nephilim</p>
+            </div>
+        </div>
+
+        <!-- Badge Record Modalità Infinita -->
+        <div id="header-streak-badge" class="flex items-center gap-1.5 bg-mtg-card border border-mtg-border px-3 py-1.5 rounded-full text-xs font-medium text-slate-300 shadow-sm">
+            <span class="text-mtg-gold">★</span>
+            <span>Record Infinita: <strong id="best-streak-display" class="text-white">0</strong></span>
+        </div>
+    </header>
+
+    <!-- CONTENITORE PRINCIPALE SPA -->
+    <main class="w-full max-w-2xl flex-grow flex flex-col justify-center my-auto">
+
+        <!-- ========================================================= -->
+        <!-- SCHERMATA 1: HOME / SETUP DEL QUIZ                        -->
+        <!-- ========================================================= -->
+        <section id="screen-home" class="bg-mtg-card border border-mtg-border rounded-3xl p-5 sm:p-8 shadow-2xl animate-fade-in">
+            <div class="text-center mb-6">
+                <div class="flex justify-center gap-2 mb-3" id="home-mana-banner">
+                    <!-- Popolato via JS con le 5 icone WUBRG -->
+                </div>
+                <h2 class="font-display text-2xl sm:text-3xl font-bold text-white mb-1.5">Configura la Sfida</h2>
+                <p class="text-sm text-slate-400">Personalizza colori e modalità per allenare la memoria</p>
+            </div>
+
+            <!-- 1. COMBINAZIONI POSSIBILI -->
+            <div class="mb-6">
+                <div class="flex items-center justify-between mb-2.5">
+                    <label class="text-sm font-semibold uppercase tracking-wider text-mtg-gold">
+                        1. Combinazioni Possibili
+                    </label>
+                    <span class="text-xs text-slate-400">Esclusi 5 colori</span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5" id="color-filters-group">
+                    <button type="button" data-filter="all" class="filter-color-btn active py-3 px-3 rounded-2xl text-sm font-semibold border transition-all duration-200 flex items-center justify-center gap-1.5">
+                        Tutte
+                    </button>
+                    <button type="button" data-filter="2" class="filter-color-btn py-3 px-3 rounded-2xl text-sm font-semibold border transition-all duration-200 flex items-center justify-center gap-1.5">
+                        2 Colori
+                    </button>
+                    <button type="button" data-filter="3" class="filter-color-btn py-3 px-3 rounded-2xl text-sm font-semibold border transition-all duration-200 flex items-center justify-center gap-1.5">
+                        3 Colori
+                    </button>
+                    <button type="button" data-filter="4" class="filter-color-btn py-3 px-3 rounded-2xl text-sm font-semibold border transition-all duration-200 flex items-center justify-center gap-1.5">
+                        4 Colori
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2. MODALITÀ DOMANDE -->
+            <div class="mb-6">
+                <div class="flex items-center justify-between mb-2.5">
+                    <label class="text-sm font-semibold uppercase tracking-wider text-mtg-gold">
+                        2. Modalità Domande
+                    </label>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5" id="mode-filters-group">
+                    <button type="button" data-mode="all" class="filter-mode-btn active py-3 px-4 rounded-2xl text-sm font-semibold border transition-all duration-200 flex items-center justify-center gap-2">
+                        Tutte
+                    </button>
+                    <button type="button" data-mode="symbol-to-name" class="filter-mode-btn py-3 px-4 rounded-2xl text-sm font-semibold border transition-all duration-200 flex items-center justify-center gap-2">
+                        Da Simbolo a Nome
+                    </button>
+                    <button type="button" data-mode="name-to-symbol" class="filter-mode-btn py-3 px-4 rounded-2xl text-sm font-semibold border transition-all duration-200 flex items-center justify-center gap-2">
+                        Da Nome a Simbolo
+                    </button>
+                    <button type="button" data-mode="rebus" class="filter-mode-btn py-3 px-4 rounded-2xl text-sm font-semibold border transition-all duration-200 flex items-center justify-center gap-2">
+                        Rebus
+                    </button>
+                </div>
+
+                <!-- Avviso dinamico compatibilità Rebus + 2 Colori -->
+                <div id="validation-warning" class="hidden mt-3 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs sm:text-sm flex items-start gap-2.5 animate-fade-in">
+                    <svg class="w-5 h-5 text-amber-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                    <span>La modalità <strong>Rebus</strong> somma un mana a combinazioni da 2 o 3 colori, generando risultati da <strong>3 o 4 Colori</strong>. Seleziona anche 3 o 4 Colori (oppure Tutte) per avviare!</span>
+                </div>
+            </div>
+
+            <!-- 3. SWITCH STILE iOS (DIFFICILE & INFINITA) -->
+            <div class="space-y-3 mb-7 bg-mtg-bg/60 p-4 rounded-2xl border border-mtg-border/80">
+                <!-- Modalità Difficile -->
+                <div class="flex items-center justify-between gap-4 py-1">
+                    <div class="cursor-pointer select-none" onclick="document.getElementById('toggle-hard').click()">
+                        <div class="font-semibold text-slate-100 text-sm sm:text-base flex items-center gap-2">
+                            Modalità Difficile
+                            <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">Esperto</span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-0.5">Scrivi il nome esatto o componi i simboli senza suggerimenti</p>
+                    </div>
+                    <label class="ios-switch" aria-label="Modalità Difficile">
+                        <input type="checkbox" id="toggle-hard">
+                        <span class="ios-slider gold-accent"></span>
+                    </label>
+                </div>
+
+                <div class="border-t border-mtg-border/60"></div>
+
+                <!-- Modalità Infinita -->
+                <div class="flex items-center justify-between gap-4 py-1">
+                    <div class="cursor-pointer select-none" onclick="document.getElementById('toggle-infinite').click()">
+                        <div class="font-semibold text-slate-100 text-sm sm:text-base flex items-center gap-2">
+                            Modalità Infinita
+                            <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Sudden Death</span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-0.5">Domande illimitate finché non commetti il primo errore</p>
+                    </div>
+                    <label class="ios-switch" aria-label="Modalità Infinita">
+                        <input type="checkbox" id="toggle-infinite">
+                        <span class="ios-slider"></span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- PULSANTE AVVIO -->
+            <button id="btn-start-quiz" type="button" onclick="startQuiz()" class="w-full py-4 px-6 rounded-2xl font-display font-bold text-base sm:text-lg tracking-wider uppercase bg-gradient-to-r from-mtg-goldDark via-mtg-gold to-mtg-goldLight text-mtg-bg shadow-lg shadow-mtg-gold/25 hover:brightness-110 active:scale-[0.99] transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100">
+                Inizia Quiz
+            </button>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- SCHERMATA 2: AREA DI GIOCO (QUIZ)                         -->
+        <!-- ========================================================= -->
+        <section id="screen-quiz" class="hidden bg-mtg-card border border-mtg-border rounded-3xl p-5 sm:p-8 shadow-2xl animate-fade-in">
+            <!-- Barra superiore stato partita -->
+            <div class="flex items-center justify-between gap-3 mb-4">
+                <button type="button" onclick="confirmReturnHome()" class="text-xs sm:text-sm text-slate-400 hover:text-white flex items-center gap-1.5 py-1.5 px-2.5 rounded-xl hover:bg-mtg-bg/60 transition-colors">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                    </svg>
+                    Esci
+                </button>
+
+                <div class="flex items-center gap-2">
+                    <span id="quiz-mode-pill" class="text-[11px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-mtg-bg border border-mtg-border text-mtg-gold">
+                        Da Simbolo a Nome
+                    </span>
+                    <span id="quiz-hard-badge" class="hidden text-[11px] font-semibold uppercase tracking-wider px-2 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                        Difficile
+                    </span>
+                </div>
+
+                <div class="text-right">
+                    <span id="quiz-progress-text" class="text-xs sm:text-sm font-bold text-slate-200">
+                        Domanda 1 / 10
+                    </span>
+                </div>
+            </div>
+
+            <!-- Barra avanzamento (solo modalità standard 10 domande) -->
+            <div id="quiz-progress-bar-container" class="w-full h-1.5 bg-mtg-bg rounded-full overflow-hidden mb-6">
+                <div id="quiz-progress-bar" class="h-full bg-gradient-to-r from-mtg-goldDark to-mtg-goldLight transition-all duration-300" style="width: 10%;"></div>
+            </div>
+
+            <!-- CONTENUTO DELLA DOMANDA -->
+            <div id="question-container" class="min-h-[150px] flex flex-col items-center justify-center text-center bg-mtg-bg/70 border border-mtg-border/80 rounded-2xl p-5 sm:p-7 mb-6">
+                <!-- Popolato dinamicamente via JS -->
+            </div>
+
+            <!-- AREA RISPOSTE (Scelta multipla / Input testo / Selettore 5 Mana) -->
+            <div id="answer-area" class="space-y-3">
+                <!-- Popolato dinamicamente via JS -->
+            </div>
+
+            <!-- FEEDBACK POST-RISPOSTA -->
+            <div id="feedback-box" class="hidden mt-5 p-4 rounded-2xl border animate-pop">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="flex items-center gap-3">
+                        <div id="feedback-icon" class="w-10 h-10 rounded-full flex items-center justify-center shrink-0 font-bold text-lg"></div>
+                        <div>
+                            <h4 id="feedback-title" class="font-bold text-base"></h4>
+                            <p id="feedback-detail" class="text-xs sm:text-sm text-slate-300 mt-0.5"></p>
+                        </div>
+                    </div>
+                    <button id="btn-next-question" type="button" onclick="nextQuestion()" class="w-full sm:w-auto py-3 px-6 rounded-xl font-bold text-sm uppercase tracking-wider bg-white text-mtg-bg hover:bg-slate-200 active:scale-[0.98] transition-all shrink-0 shadow-md">
+                        Prossima Domanda
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- SCHERMATA 3: RISULTATI FINALI                             -->
+        <!-- ========================================================= -->
+        <section id="screen-results" class="hidden bg-mtg-card border border-mtg-border rounded-3xl p-5 sm:p-8 shadow-2xl animate-fade-in">
+            <div class="text-center mb-6">
+                <div id="results-trophy" class="w-16 h-16 mx-auto mb-3 rounded-2xl bg-gradient-to-br from-mtg-goldLight/20 to-mtg-goldDark/20 border border-mtg-gold/40 flex items-center justify-center text-3xl shadow-lg">
+                    🏆
+                </div>
+                <h2 id="results-title" class="font-display text-2xl sm:text-3xl font-bold text-white mb-1">Quiz Completato!</h2>
+                <p id="results-subtitle" class="text-sm text-slate-400">Ecco il riepilogo della tua partita</p>
+            </div>
+
+            <!-- Box Punteggio Principale -->
+            <div class="bg-mtg-bg/80 border border-mtg-border rounded-2xl p-5 mb-6 text-center">
+                <div class="text-xs uppercase tracking-widest text-slate-400 mb-1" id="results-score-label">Punteggio Finale</div>
+                <div class="text-4xl sm:text-5xl font-display font-extrabold text-mtg-gold mb-2" id="results-score-value">8 / 10</div>
+                <p id="results-rank-message" class="text-sm font-medium text-slate-300"></p>
+            </div>
+
+            <!-- Riepilogo Errori (visibile solo se ci sono stati errori) -->
+            <div id="mistakes-section" class="hidden mb-6">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-rose-400 mb-2.5 flex items-center gap-1.5">
+                    <span>Da ripassare</span>
+                    <span id="mistakes-count-badge" class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 text-[11px]"></span>
+                </h3>
+                <div id="mistakes-list" class="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    <!-- Popolato dinamicamente -->
+                </div>
+            </div>
+
+            <!-- Pulsanti Azione Finale -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button type="button" onclick="startQuiz()" class="py-3.5 px-5 rounded-2xl font-display font-bold text-sm uppercase tracking-wider bg-gradient-to-r from-mtg-goldDark via-mtg-gold to-mtg-goldLight text-mtg-bg shadow-lg shadow-mtg-gold/20 hover:brightness-110 active:scale-[0.99] transition-all">
+                    Rigioca Stesse Opzioni
+                </button>
+                <button type="button" onclick="showScreen('home')" class="py-3.5 px-5 rounded-2xl font-semibold text-sm uppercase tracking-wider bg-mtg-bg border border-mtg-border text-slate-200 hover:bg-mtg-cardHover active:scale-[0.99] transition-all">
+                    Torna al Menu
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- MODALE PERSONALIZZATA CONFERMA USCITA (Sostituisce window.confirm) -->
+    <div id="exit-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+        <div class="bg-mtg-card border border-mtg-border rounded-3xl p-6 max-w-sm w-full shadow-2xl">
+            <h3 class="font-display font-bold text-lg text-white mb-2">Abbandonare la partita?</h3>
+            <p class="text-sm text-slate-400 mb-6">I progressi della partita attuale andranno persi.</p>
+            <div class="grid grid-cols-2 gap-3">
+                <button type="button" onclick="closeExitModal()" class="py-2.5 px-4 rounded-xl bg-mtg-bg border border-mtg-border text-sm font-semibold text-slate-300 hover:text-white transition-colors">
+                    Continua
+                </button>
+                <button type="button" onclick="forceExitToHome()" class="py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-sm font-semibold text-white transition-colors">
+                    Esci al Menu
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- FOOTER DISCRETO -->
+    <footer class="w-full max-w-2xl text-center py-3 mt-4 text-[11px] text-slate-500">
+        I simboli del mana sono proprietà di Wizards of the Coast. App creata a scopo educativo per i giocatori di Magic: The Gathering.
+    </footer>
+
+    <!-- ========================================================= -->
+    <!-- LOGICA APPLICATIVA JAVASCRIPT                             -->
+    <!-- ========================================================= -->
+    <script>
+        /**
+         * 1. ICONE VETTORIALI UFFICIALI DEL MANA (WUBRG)
+         * Fedeli ai simboli classici di Magic: The Gathering con cerchio colorato e glifo nero dettagliato.
+         */
+        const MANA_ORDER = ['W', 'U', 'B', 'R', 'G'];
+
+        const MANA_INFO = {
+            W: {
+                code: 'W',
+                name: 'Bianco',
+                bg: '#F8F6D8',
+                svg: `<svg viewBox="0 0 100 100" class="w-full h-full mana-shadow" aria-label="Mana Bianco">
+                        <circle cx="50" cy="50" r="48" fill="#F8F6D8" stroke="#18181b" stroke-width="2.5"/>
+                        <!-- Centro del sole -->
+                        <circle cx="50" cy="50" r="18" fill="#141413"/>
+                        <circle cx="50" cy="50" r="12.5" fill="#F8F6D8"/>
+                        <circle cx="50" cy="50" r="9.5" fill="#141413"/>
+                        <!-- 8 Raggi principali appuntiti e 8 raggi secondari -->
+                        <g fill="#141413">
+                            <!-- Nord -->
+                            <polygon points="50,8 45.5,27 54.5,27"/>
+                            <!-- Sud -->
+                            <polygon points="50,92 45.5,73 54.5,73"/>
+                            <!-- Ovest -->
+                            <polygon points="8,50 27,45.5 27,54.5"/>
+                            <!-- Est -->
+                            <polygon points="92,50 73,45.5 73,54.5"/>
+                            <!-- Nord-Est -->
+                            <polygon points="79.7,20.3 63.5,30.5 69.5,36.5"/>
+                            <!-- Sud-Ovest -->
+                            <polygon points="20.3,79.7 36.5,69.5 30.5,63.5"/>
+                            <!-- Nord-Ovest -->
+                            <polygon points="20.3,20.3 30.5,36.5 36.5,30.5"/>
+                            <!-- Sud-Est -->
+                            <polygon points="79.7,79.7 69.5,63.5 63.5,69.5"/>
+                            <!-- Raggi intermedi sottili -->
+                            <polygon points="66,11.5 58,27.5 61.5,29"/>
+                            <polygon points="88.5,34 72.5,42 71,38.5"/>
+                            <polygon points="88.5,66 71,61.5 72.5,58"/>
+                            <polygon points="66,88.5 61.5,71 58,72.5"/>
+                            <polygon points="34,88.5 42,72.5 38.5,71"/>
+                            <polygon points="11.5,66 27.5,58 29,61.5"/>
+                            <polygon points="11.5,34 29,38.5 27.5,42"/>
+                            <polygon points="34,11.5 38.5,29 42,27.5"/>
+                        </g>
+                    </svg>`
+            },
+            U: {
+                code: 'U',
+                name: 'Blu',
+                bg: '#C1D7E9',
+                svg: `<svg viewBox="0 0 100 100" class="w-full h-full mana-shadow" aria-label="Mana Blu">
+                        <circle cx="50" cy="50" r="48" fill="#C1D7E9" stroke="#18181b" stroke-width="2.5"/>
+                        <!-- Goccia d'acqua classica MTG -->
+                        <path d="M50,12 C50,12 24,44 24,63 C24,78.5 35.6,90 50,90 C64.4,90 76,78.5 76,63 C76,44 50,12 50,12 Z" fill="#141413"/>
+                        <!-- Riflesso interno a mezzaluna -->
+                        <path d="M36,64 C36,73 42.5,79.5 51,80.5 C44,77.5 40.5,71.5 41.5,62 C42.2,55.5 46,48.5 48.5,43.5 C42,49.5 36,56.5 36,64 Z" fill="#C1D7E9"/>
+                    </svg>`
+            },
+            B: {
+                code: 'B',
+                name: 'Nero',
+                bg: '#BAB1AB',
+                svg: `<svg viewBox="0 0 100 100" class="w-full h-full mana-shadow" aria-label="Mana Nero">
+                        <circle cx="50" cy="50" r="48" fill="#BAB1AB" stroke="#18181b" stroke-width="2.5"/>
+                        <!-- Cranio superiore -->
+                        <path d="M50,14 C31.5,14 20,27 20,43.5 C20,53 24.5,60.5 30,65 L31.5,77 L38,77 L38,85 L43.5,85 L43.5,77 L47.5,77 L47.5,85 L52.5,85 L52.5,77 L56.5,77 L56.5,85 L62,85 L62,77 L68.5,77 L70,65 C75.5,60.5 80,53 80,43.5 C80,27 68.5,14 50,14 Z" fill="#141413"/>
+                        <!-- Orbita oculare sinistra -->
+                        <ellipse cx="36.5" cy="46" rx="8.5" ry="9.5" transform="rotate(-12 36.5 46)" fill="#BAB1AB"/>
+                        <!-- Orbita oculare destra -->
+                        <ellipse cx="63.5" cy="46" rx="8.5" ry="9.5" transform="rotate(12 63.5 46)" fill="#BAB1AB"/>
+                        <!-- Cavità nasale -->
+                        <polygon points="50,53 44.5,64.5 49,64.5 50,61.5 51,64.5 55.5,64.5" fill="#BAB1AB"/>
+                    </svg>`
+            },
+            R: {
+                code: 'R',
+                name: 'Rosso',
+                bg: '#E49977',
+                svg: `<svg viewBox="0 0 100 100" class="w-full h-full mana-shadow" aria-label="Mana Rosso">
+                        <circle cx="50" cy="50" r="48" fill="#E49977" stroke="#18181b" stroke-width="2.5"/>
+                        <!-- Fiamma stilizzata a lingue di fuoco -->
+                        <path d="M54,13 C57,26 45,34 45,46 C45,51 48,55 52,56 C50,48 56,41 62,36 C61,44 65,49 69,53 C73,46 74,36 70,27 C80,36 83,52 77,67 C71,80 58,87 44,86 C29,85 20,73 21,58 C22,45 31,36 37,28 C35,35 37,40 40,42 C37,31 44,20 54,13 Z" fill="#141413"/>
+                        <!-- Nucleo interno fiamma -->
+                        <path d="M48,61 C43,66 42,74 47,79 C52,83 60,81 63,75 C65,70 62,64 58,61 C58,66 55,69 52,69 C49,69 48,65 48,61 Z" fill="#E49977"/>
+                    </svg>`
+            },
+            G: {
+                code: 'G',
+                name: 'Verde',
+                bg: '#A3C095',
+                svg: `<svg viewBox="0 0 100 100" class="w-full h-full mana-shadow" aria-label="Mana Verde">
+                        <circle cx="50" cy="50" r="48" fill="#A3C095" stroke="#18181b" stroke-width="2.5"/>
+                        <!-- Chioma folta dell'albero -->
+                        <path d="M50,13 C41,13 34,18 32,25 C24,26 18,32 18,40 C18,47 23,53 30,55 C32,58 36,60 41,60 L59,60 C64,60 68,58 70,55 C77,53 82,47 82,40 C82,32 76,26 68,25 C66,18 59,13 50,13 Z" fill="#141413"/>
+                        <!-- Dettagli interni chioma -->
+                        <circle cx="38" cy="34" r="5" fill="#A3C095"/>
+                        <circle cx="62" cy="34" r="5" fill="#A3C095"/>
+                        <circle cx="50" cy="26" r="5.5" fill="#A3C095"/>
+                        <circle cx="32" cy="45" r="4" fill="#A3C095"/>
+                        <circle cx="68" cy="45" r="4" fill="#A3C095"/>
+                        <!-- Tronco e radici -->
+                        <path d="M43,56 L43,72 C37,76 29,79 23,81 L26,85 C33,83 40,80 46,77 L47,86 L53,86 L54,77 C60,80 67,83 74,85 L77,81 C71,79 63,76 57,72 L57,56 Z" fill="#141413"/>
+                    </svg>`
+            }
+        };
+
+        /**
+         * 2. DATABASE COMBINAZIONI DI COLORE (Nomi Classici, esclusi 5 colori)
+         * Tutte le combinazioni hanno i colori ordinati secondo WUBRG e gli alias accettati in modalità difficile.
+         */
+        const COLOR_COMBINATIONS = [
+            // 2 COLORI (Gilde di Ravnica)
+            { id: 'WU', colors: ['W', 'U'], count: 2, name: 'Azorius', aliases: ['azorius'], category: 'Gilda di Ravnica' },
+            { id: 'UB', colors: ['U', 'B'], count: 2, name: 'Dimir', aliases: ['dimir'], category: 'Gilda di Ravnica' },
+            { id: 'BR', colors: ['B', 'R'], count: 2, name: 'Rakdos', aliases: ['rakdos'], category: 'Gilda di Ravnica' },
+            { id: 'RG', colors: ['R', 'G'], count: 2, name: 'Gruul', aliases: ['gruul'], category: 'Gilda di Ravnica' },
+            { id: 'WG', colors: ['W', 'G'], count: 2, name: 'Selesnya', aliases: ['selesnya'], category: 'Gilda di Ravnica' },
+            { id: 'WB', colors: ['W', 'B'], count: 2, name: 'Orzhov', aliases: ['orzhov'], category: 'Gilda di Ravnica' },
+            { id: 'UR', colors: ['U', 'R'], count: 2, name: 'Izzet', aliases: ['izzet'], category: 'Gilda di Ravnica' },
+            { id: 'BG', colors: ['B', 'G'], count: 2, name: 'Golgari', aliases: ['golgari'], category: 'Gilda di Ravnica' },
+            { id: 'WR', colors: ['W', 'R'], count: 2, name: 'Boros', aliases: ['boros'], category: 'Gilda di Ravnica' },
+            { id: 'UG', colors: ['U', 'G'], count: 2, name: 'Simic', aliases: ['simic'], category: 'Gilda di Ravnica' },
+
+            // 3 COLORI (Frammenti di Alara & Clan di Tarkir)
+            { id: 'WUG', colors: ['W', 'U', 'G'], count: 3, name: 'Bant', aliases: ['bant'], category: 'Frammento di Alara' },
+            { id: 'WUB', colors: ['W', 'U', 'B'], count: 3, name: 'Esper', aliases: ['esper'], category: 'Frammento di Alara' },
+            { id: 'UBR', colors: ['U', 'B', 'R'], count: 3, name: 'Grixis', aliases: ['grixis'], category: 'Frammento di Alara' },
+            { id: 'BRG', colors: ['B', 'R', 'G'], count: 3, name: 'Jund', aliases: ['jund'], category: 'Frammento di Alara' },
+            { id: 'WRG', colors: ['W', 'R', 'G'], count: 3, name: 'Naya', aliases: ['naya'], category: 'Frammento di Alara' },
+            { id: 'WBG', colors: ['W', 'B', 'G'], count: 3, name: 'Abzan', aliases: ['abzan'], category: 'Clan di Tarkir' },
+            { id: 'WUR', colors: ['W', 'U', 'R'], count: 3, name: 'Jeskai', aliases: ['jeskai'], category: 'Clan di Tarkir' },
+            { id: 'UBG', colors: ['U', 'B', 'G'], count: 3, name: 'Sultai', aliases: ['sultai'], category: 'Clan di Tarkir' },
+            { id: 'WBR', colors: ['W', 'B', 'R'], count: 3, name: 'Mardu', aliases: ['mardu'], category: 'Clan di Tarkir' },
+            { id: 'URG', colors: ['U', 'R', 'G'], count: 3, name: 'Temur', aliases: ['temur'], category: 'Clan di Tarkir' },
+
+            // 4 COLORI (Nephilim)
+            { id: 'UBRG', colors: ['U', 'B', 'R', 'G'], count: 4, name: 'Glint-Eye', aliases: ['glint-eye', 'glint'], category: 'Nephilim (Non-Bianco)' },
+            { id: 'WBRG', colors: ['W', 'B', 'R', 'G'], count: 4, name: 'Dune-Brood', aliases: ['dune-brood', 'dune'], category: 'Nephilim (Non-Blu)' },
+            { id: 'WURG', colors: ['W', 'U', 'R', 'G'], count: 4, name: 'Ink-Treader', aliases: ['ink-treader', 'ink'], category: 'Nephilim (Non-Nero)' },
+            { id: 'WUBG', colors: ['W', 'U', 'B', 'G'], count: 4, name: 'Witch-Maw', aliases: ['witch-maw', 'witch'], category: 'Nephilim (Non-Rosso)' },
+            { id: 'WUBR', colors: ['W', 'U', 'B', 'R'], count: 4, name: 'Yore-Tiller', aliases: ['yore-tiller', 'yore'], category: 'Nephilim (Non-Verde)' }
+        ];
+
+        /**
+         * 3. STATO DELL'APPLICAZIONE
+         */
+        const state = {
+            // Impostazioni
+            selectedColors: new Set(['all']), // 'all' oppure sottoinsieme di ['2', '3', '4']
+            selectedModes: new Set(['all']),  // 'all' oppure sottoinsieme di ['symbol-to-name', 'name-to-symbol', 'rebus']
+            hardMode: false,
+            infiniteMode: false,
+
+            // Stato partita
+            isPlaying: false,
+            questionIndex: 0,
+            totalQuestions: 10,
+            score: 0,
+            currentQuestion: null,
+            answered: false,
+            usedQuestionKeys: new Set(),
+            lastQuestionKey: null,
+            mistakes: [],
+            selectedHardMana: new Set(), // Per modalità difficile "Da Nome a Simbolo"
+            bestInfiniteStreak: 0
+        };
+
+        /**
+         * 4. INIZIALIZZAZIONE UI E GESTIONE EVENTI HOME
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            // Carica record modalità infinita da localStorage
+            try {
+                const savedBest = localStorage.getItem('mtg_mana_quiz_best_streak');
+                if (savedBest) {
+                    state.bestInfiniteStreak = parseInt(savedBest, 10) || 0;
+                    document.getElementById('best-streak-display').textContent = state.bestInfiniteStreak;
+                }
+            } catch (e) {
+                console.warn('LocalStorage non disponibile:', e);
+            }
+
+            // Popola banner icone nella Home
+            const banner = document.getElementById('home-mana-banner');
+            banner.innerHTML = MANA_ORDER.map(c => 
+                `<div class="w-8 h-8 sm:w-9 sm:h-9 transition-transform hover:scale-110">${MANA_INFO[c].svg}</div>`
+            ).join('');
+
+            // Listener pulsanti filtro Combinazioni Colori
+            document.querySelectorAll('.filter-color-btn').forEach(btn => {
+                btn.addEventListener('click', () => handleFilterClick('colors', btn.dataset.filter));
+            });
+
+            // Listener pulsanti filtro Modalità Domande
+            document.querySelectorAll('.filter-mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => handleFilterClick('modes', btn.dataset.mode));
+            });
+
+            // Listener Switch iOS
+            document.getElementById('toggle-hard').addEventListener('change', (e) => {
+                state.hardMode = e.target.checked;
+            });
+            document.getElementById('toggle-infinite').addEventListener('change', (e) => {
+                state.infiniteMode = e.target.checked;
+            });
+
+            updateSetupUI();
+        });
+
+        /**
+         * Logica di selezione intelligente per i filtri (1. Combinazioni e 2. Modalità)
+         * Se vengono selezionati tutti e 3 i singoli, torna automaticamente su 'all'.
+         * Se l'ultimo attivo viene deselezionato, torna automaticamente su 'all'.
+         */
+        function handleFilterClick(type, value) {
+            const targetSet = type === 'colors' ? state.selectedColors : state.selectedModes;
+            const allSpecificValues = type === 'colors' ? ['2', '3', '4'] : ['symbol-to-name', 'name-to-symbol', 'rebus'];
+
+            if (value === 'all') {
+                targetSet.clear();
+                targetSet.add('all');
+            } else {
+                targetSet.delete('all');
+                if (targetSet.has(value)) {
+                    targetSet.delete(value);
+                } else {
+                    targetSet.add(value);
+                }
+
+                // Se tutti e 3 i filtri specifici sono selezionati -> imposta automaticamente "Tutte"
+                if (allSpecificValues.every(v => targetSet.has(v))) {
+                    targetSet.clear();
+                    targetSet.add('all');
+                }
+                // Se nessuno è rimasto selezionato -> imposta automaticamente "Tutte"
+                if (targetSet.size === 0) {
+                    targetSet.add('all');
+                }
+            }
+
+            updateSetupUI();
+        }
+
+        /**
+         * Aggiorna lo stile visivo dei pulsanti filtro e verifica compatibilità (Regola B: 2 Colori + solo Rebus)
+         */
+        function updateSetupUI() {
+            // Aggiorna bottoni Colori
+            document.querySelectorAll('.filter-color-btn').forEach(btn => {
+                const isSelected = state.selectedColors.has(btn.dataset.filter);
+                applyPillStyle(btn, isSelected);
+            });
+
+            // Aggiorna bottoni Modalità
+            document.querySelectorAll('.filter-mode-btn').forEach(btn => {
+                const isSelected = state.selectedModes.has(btn.dataset.mode);
+                applyPillStyle(btn, isSelected);
+            });
+
+            // Verifica caso limite: SOLO "2 Colori" selezionato E SOLO "Rebus" selezionato
+            const onlyTwoColors = state.selectedColors.size === 1 && state.selectedColors.has('2');
+            const onlyRebus = state.selectedModes.size === 1 && state.selectedModes.has('rebus');
+            const warningEl = document.getElementById('validation-warning');
+            const startBtn = document.getElementById('btn-start-quiz');
+
+            if (onlyTwoColors && onlyRebus) {
+                warningEl.classList.remove('hidden');
+                startBtn.disabled = true;
+            } else {
+                warningEl.classList.add('hidden');
+                startBtn.disabled = false;
+            }
+        }
+
+        function applyPillStyle(button, isSelected) {
+            if (isSelected) {
+                button.classList.remove('bg-mtg-bg', 'border-mtg-border', 'text-slate-300', 'hover:border-slate-500');
+                button.classList.add('bg-mtg-gold/15', 'border-mtg-gold', 'text-mtg-goldLight', 'shadow-sm', 'shadow-mtg-gold/10');
+            } else {
+                button.classList.remove('bg-mtg-gold/15', 'border-mtg-gold', 'text-mtg-goldLight', 'shadow-sm', 'shadow-mtg-gold/10');
+                button.classList.add('bg-mtg-bg', 'border-mtg-border', 'text-slate-300', 'hover:border-slate-500');
+            }
+        }
+
+        /**
+         * 5. NAVIGAZIONE TRA SCHERMATE
+         */
+        function showScreen(screenName) {
+            ['home', 'quiz', 'results'].forEach(name => {
+                const el = document.getElementById(`screen-${name}`);
+                if (name === screenName) {
+                    el.classList.remove('hidden');
+                } else {
+                    el.classList.add('hidden');
+                }
+            });
+
+            if (screenName === 'home') {
+                state.isPlaying = false;
+            }
+        }
+
+        function confirmReturnHome() {
+            if (!state.isPlaying) {
+                showScreen('home');
+                return;
+            }
+            document.getElementById('exit-modal').classList.remove('hidden');
+        }
+
+        function closeExitModal() {
+            document.getElementById('exit-modal').classList.add('hidden');
+        }
+
+        function forceExitToHome() {
+            closeExitModal();
+            showScreen('home');
+        }
+
+        /**
+         * 6. GENERAZIONE E LOGICA DEL QUIZ
+         */
+        function getAllowedColorCounts() {
+            if (state.selectedColors.has('all')) return [2, 3, 4];
+            return Array.from(state.selectedColors).map(Number);
+        }
+
+        function getAllowedModes() {
+            if (state.selectedModes.has('all')) return ['symbol-to-name', 'name-to-symbol', 'rebus'];
+            return Array.from(state.selectedModes);
+        }
+
+        function startQuiz() {
+            state.isPlaying = true;
+            state.questionIndex = 0;
+            state.score = 0;
+            state.answered = false;
+            state.usedQuestionKeys.clear();
+            state.lastQuestionKey = null;
+            state.mistakes = [];
+            state.selectedHardMana.clear();
+
+            // Aggiorna badge modalità difficile
+            const hardBadge = document.getElementById('quiz-hard-badge');
+            if (state.hardMode) {
+                hardBadge.classList.remove('hidden');
+            } else {
+                hardBadge.classList.add('hidden');
+            }
+
+            // Gestione barra avanzamento
+            const barContainer = document.getElementById('quiz-progress-bar-container');
+            if (state.infiniteMode) {
+                barContainer.classList.add('hidden');
+            } else {
+                barContainer.classList.remove('hidden');
+            }
+
+            showScreen('quiz');
+            nextQuestion();
+        }
+
+        /**
+         * Genera una nuova domanda rispettando tutti i filtri e evitando duplicati ravvicinati
+         */
+        function generateQuestion() {
+            const allowedCounts = getAllowedColorCounts();
+            const allowedModes = getAllowedModes();
+
+            // Costruisce tutte le coppie valide (modalità, combinazione target)
+            // Ricorda Regola B: il filtro colori si riferisce al risultato finale.
+            // Rebus produce solo risultati a 3 o 4 colori (partendo da 2 o 3 colori).
+            const validPairs = [];
+
+            allowedModes.forEach(mode => {
+                allowedCounts.forEach(count => {
+                    if (mode === 'rebus' && count === 2) {
+                        // Il rebus non può produrre un risultato a 2 colori
+                        return;
+                    }
+                    const matchingCombos = COLOR_COMBINATIONS.filter(c => c.count === count);
+                    matchingCombos.forEach(combo => {
+                        validPairs.push({ mode, target: combo });
+                    });
+                });
+            });
+
+            // Filtra coppie già usate se siamo in modalità standard (10 domande) e ci sono abbastanza combinazioni
+            let candidatePairs = validPairs.filter(p => {
+                const key = `${p.mode}:${p.target.id}`;
+                return !state.usedQuestionKeys.has(key);
+            });
+
+            // Se abbiamo esaurito le combinazioni uniche (es. filtro stretto con < 10 combo), resetta il pool evitando almeno l'ultima domanda
+            if (candidatePairs.length === 0) {
+                state.usedQuestionKeys.clear();
+                candidatePairs = validPairs.filter(p => `${p.mode}:${p.target.id}` !== state.lastQuestionKey);
+                if (candidatePairs.length === 0) {
+                    candidatePairs = validPairs;
+                }
+            }
+
+            const chosen = candidatePairs[Math.floor(Math.random() * candidatePairs.length)];
+            const chosenKey = `${chosen.mode}:${chosen.target.id}`;
+            state.usedQuestionKeys.add(chosenKey);
+            state.lastQuestionKey = chosenKey;
+
+            // Costruisce l'oggetto domanda specifico per la modalità
+            if (chosen.mode === 'rebus') {
+                // Sceglie uno dei colori del target da isolare come "+ [Mana]"
+                // La combinazione restante (count - 1) sarà il punto di partenza (2 o 3 colori)
+                const shuffledColors = [...chosen.target.colors].sort(() => Math.random() - 0.5);
+                const addedMana = shuffledColors[0];
+                const baseColors = sortManaWUBRG(shuffledColors.slice(1));
+                const baseCombo = COLOR_COMBINATIONS.find(c => c.id === baseColors.join(''));
+
+                return {
+                    mode: 'rebus',
+                    target: chosen.target,
+                    baseCombo: baseCombo,
+                    addedMana: addedMana,
+                    options: generateNameOptions(chosen.target)
+                };
+            } else if (chosen.mode === 'symbol-to-name') {
+                return {
+                    mode: 'symbol-to-name',
+                    target: chosen.target,
+                    options: generateNameOptions(chosen.target)
+                };
+            } else {
+                // name-to-symbol
+                return {
+                    mode: 'name-to-symbol',
+                    target: chosen.target,
+                    options: generateSymbolOptions(chosen.target)
+                };
+            }
+        }
+
+        /**
+         * Genera 4 opzioni testuali (1 corretta + 3 distrattori con lo STESSO numero di colori)
+         */
+        function generateNameOptions(targetCombo) {
+            const sameCountCombos = COLOR_COMBINATIONS.filter(c => c.count === targetCombo.count && c.id !== targetCombo.id);
+            const distractors = sameCountCombos.sort(() => Math.random() - 0.5).slice(0, 3);
+            return [targetCombo, ...distractors].sort(() => Math.random() - 0.5);
+        }
+
+        /**
+         * Genera 4 opzioni di simboli mana (1 corretta + 3 distrattori con lo STESSO numero di colori)
+         */
+        function generateSymbolOptions(targetCombo) {
+            const sameCountCombos = COLOR_COMBINATIONS.filter(c => c.count === targetCombo.count && c.id !== targetCombo.id);
+            const distractors = sameCountCombos.sort(() => Math.random() - 0.5).slice(0, 3);
+            return [targetCombo, ...distractors].sort(() => Math.random() - 0.5);
+        }
+
+        function sortManaWUBRG(colorsArray) {
+            return [...colorsArray].sort((a, b) => MANA_ORDER.indexOf(a) - MANA_ORDER.indexOf(b));
+        }
+
+        function renderManaIconsHTML(colorsArray, sizeClasses = 'w-11 h-11 sm:w-14 sm:h-14') {
+            const sorted = sortManaWUBRG(colorsArray);
+            return `<div class="flex items-center justify-center gap-2 sm:gap-3 flex-wrap">
+                ${sorted.map(code => `<div class="${sizeClasses} shrink-0">${MANA_INFO[code].svg}</div>`).join('')}
+            </div>`;
+        }
+
+        /**
+         * Passa alla domanda successiva o conclude la partita
+         */
+        function nextQuestion() {
+            // Controllo fine partita standard (10 domande)
+            if (!state.infiniteMode && state.questionIndex >= state.totalQuestions) {
+                endQuiz(false);
+                return;
+            }
+
+            state.questionIndex++;
+            state.answered = false;
+            state.selectedHardMana.clear();
+            state.currentQuestion = generateQuestion();
+
+            // Nasconde feedback precedente
+            const feedbackBox = document.getElementById('feedback-box');
+            feedbackBox.classList.add('hidden');
+
+            // Aggiorna contatore e barra
+            const progressText = document.getElementById('quiz-progress-text');
+            if (state.infiniteMode) {
+                progressText.textContent = `Domanda #${state.questionIndex}`;
+            } else {
+                progressText.textContent = `Domanda ${state.questionIndex} / ${state.totalQuestions}`;
+                const pct = (state.questionIndex / state.totalQuestions) * 100;
+                document.getElementById('quiz-progress-bar').style.width = `${pct}%`;
+            }
+
+            // Aggiorna pill modalità
+            const modeLabels = {
+                'symbol-to-name': 'Da Simbolo a Nome',
+                'name-to-symbol': 'Da Nome a Simbolo',
+                'rebus': 'Rebus'
+            };
+            document.getElementById('quiz-mode-pill').textContent = modeLabels[state.currentQuestion.mode];
+
+            renderQuestionAndAnswers();
+        }
+
+        /**
+         * Renderizza la domanda corrente e i controlli di risposta (Normali o Difficili)
+         */
+        function renderQuestionAndAnswers() {
+            const q = state.currentQuestion;
+            const qContainer = document.getElementById('question-container');
+            const aArea = document.getElementById('answer-area');
+
+            // 1. RENDER DOMANDA
+            if (q.mode === 'symbol-to-name') {
+                qContainer.innerHTML = `
+                    <p class="text-xs uppercase tracking-widest text-slate-400 mb-4">Come si chiama questa combinazione?</p>
+                    ${renderManaIconsHTML(q.target.colors, 'w-14 h-14 sm:w-16 sm:h-16')}
+                `;
+            } else if (q.mode === 'name-to-symbol') {
+                qContainer.innerHTML = `
+                    <p class="text-xs uppercase tracking-widest text-slate-400 mb-2">Quali colori compongono:</p>
+                    <h3 class="font-display text-3xl sm:text-4xl font-extrabold text-white tracking-wide">${q.target.name}</h3>
+                `;
+            } else if (q.mode === 'rebus') {
+                qContainer.innerHTML = `
+                    <p class="text-xs uppercase tracking-widest text-slate-400 mb-3">Risolvi la combinazione:</p>
+                    <div class="flex items-center justify-center gap-3 sm:gap-4 flex-wrap">
+                        <span class="font-display text-2xl sm:text-3xl font-extrabold text-white bg-mtg-card px-4 py-2 rounded-2xl border border-mtg-border shadow-inner">
+                            ${q.baseCombo.name}
+                        </span>
+                        <span class="text-2xl sm:text-3xl font-bold text-mtg-gold">+</span>
+                        <div class="w-12 h-12 sm:w-14 sm:h-14">${MANA_INFO[q.addedMana].svg}</div>
+                        <span class="text-2xl sm:text-3xl font-bold text-slate-400">= ?</span>
+                    </div>
+                `;
+            }
+
+            // 2. RENDER RISPOSTE
+            if (!state.hardMode) {
+                // MODALITÀ NORMALE: 4 opzioni coerenti per numero di colori
+                if (q.mode === 'symbol-to-name' || q.mode === 'rebus') {
+                    aArea.innerHTML = `
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            ${q.options.map(opt => `
+                                <button type="button" data-option-id="${opt.id}" onclick="submitMultipleChoice('${opt.id}')"
+                                    class="choice-btn w-full py-4 px-5 rounded-2xl bg-mtg-bg border border-mtg-border hover:border-mtg-gold hover:bg-mtg-cardHover text-white font-display font-bold text-lg tracking-wide transition-all duration-150 active:scale-[0.98] shadow-sm">
+                                    ${opt.name}
+                                </button>
+                            `).join('')}
+                        </div>
+                    `;
+                } else {
+                    // Da Nome a Simbolo (4 bottoni con icone SVG)
+                    aArea.innerHTML = `
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            ${q.options.map(opt => `
+                                <button type="button" data-option-id="${opt.id}" onclick="submitMultipleChoice('${opt.id}')"
+                                    class="choice-btn w-full py-3.5 px-4 rounded-2xl bg-mtg-bg border border-mtg-border hover:border-mtg-gold hover:bg-mtg-cardHover flex items-center justify-center transition-all duration-150 active:scale-[0.98] shadow-sm">
+                                    ${renderManaIconsHTML(opt.colors, 'w-10 h-10 sm:w-11 sm:h-11')}
+                                </button>
+                            `).join('')}
+                        </div>
+                    `;
+                }
+            } else {
+                // MODALITÀ DIFFICILE
+                if (q.mode === 'symbol-to-name' || q.mode === 'rebus') {
+                    // Casella di testo
+                    aArea.innerHTML = `
+                        <form onsubmit="submitHardText(event)" class="space-y-3">
+                            <div>
+                                <input type="text" id="hard-text-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                                    placeholder="Scrivi il nome della combinazione..."
+                                    class="w-full py-4 px-5 rounded-2xl bg-mtg-bg border-2 border-mtg-border focus:border-mtg-gold focus:outline-none text-white text-center font-semibold text-lg placeholder:text-slate-500 transition-colors">
+                            </div>
+                            <button type="submit" id="btn-submit-hard"
+                                class="w-full py-3.5 px-6 rounded-2xl font-display font-bold text-sm uppercase tracking-wider bg-gradient-to-r from-mtg-goldDark via-mtg-gold to-mtg-goldLight text-mtg-bg shadow-md hover:brightness-110 active:scale-[0.99] transition-all">
+                                Conferma Risposta
+                            </button>
+                        </form>
+                    `;
+                    // Autofocus leggero
+                    setTimeout(() => {
+                        const input = document.getElementById('hard-text-input');
+                        if (input) input.focus();
+                    }, 50);
+                } else {
+                    // Da Nome a Simbolo: 5 icone di mana cliccabili
+                    aArea.innerHTML = `
+                        <div class="bg-mtg-bg/50 border border-mtg-border/70 rounded-2xl p-4">
+                            <p class="text-xs text-center text-slate-400 mb-3">Seleziona i simboli di mana corrispondenti:</p>
+                            <div class="flex items-center justify-center gap-3 sm:gap-5 py-2" id="hard-mana-picker">
+                                ${MANA_ORDER.map(code => `
+                                    <button type="button" data-mana="${code}" onclick="toggleHardMana('${code}')"
+                                        class="hard-mana-btn w-13 h-13 sm:w-16 sm:h-16 rounded-full p-0.5 transition-all duration-200 opacity-55 hover:opacity-90 focus:outline-none"
+                                        aria-label="Seleziona Mana ${MANA_INFO[code].name}">
+                                        ${MANA_INFO[code].svg}
+                                    </button>
+                                `).join('')}
+                            </div>
+                        </div>
+                        <button type="button" id="btn-submit-hard" onclick="submitHardMana()"
+                            class="w-full py-3.5 px-6 rounded-2xl font-display font-bold text-sm uppercase tracking-wider bg-gradient-to-r from-mtg-goldDark via-mtg-gold to-mtg-goldLight text-mtg-bg shadow-md hover:brightness-110 active:scale-[0.99] transition-all">
+                            Conferma Combinazione
+                        </button>
+                    `;
+                }
+            }
+        }
+
+        /**
+         * 7. VALIDAZIONE RISPOSTE
+         */
+        function submitMultipleChoice(selectedId) {
+            if (state.answered) return;
+            state.answered = true;
+
+            const q = state.currentQuestion;
+            const isCorrect = selectedId === q.target.id;
+
+            // Evidenzia pulsanti
+            document.querySelectorAll('.choice-btn').forEach(btn => {
+                btn.disabled = true;
+                const optId = btn.dataset.optionId;
+                if (optId === q.target.id) {
+                    btn.classList.remove('bg-mtg-bg', 'border-mtg-border', 'hover:border-mtg-gold');
+                    btn.classList.add('bg-emerald-500/20', 'border-emerald-500', 'text-emerald-200');
+                } else if (optId === selectedId && !isCorrect) {
+                    btn.classList.remove('bg-mtg-bg', 'border-mtg-border');
+                    btn.classList.add('bg-rose-500/20', 'border-rose-500', 'text-rose-200', 'animate-shake');
+                } else {
+                    btn.classList.add('opacity-45');
+                }
+            });
+
+            const chosenObj = COLOR_COMBINATIONS.find(c => c.id === selectedId);
+            const userAnswerLabel = q.mode === 'name-to-symbol'
+                ? chosenObj.colors.map(c => MANA_INFO[c].name).join(', ')
+                : chosenObj.name;
+
+            handleAnswerOutcome(isCorrect, userAnswerLabel);
+        }
+
+        function submitHardText(event) {
+            event.preventDefault();
+            if (state.answered) return;
+
+            const input = document.getElementById('hard-text-input');
+            const rawVal = input.value.trim();
+            if (!rawVal) {
+                input.classList.add('animate-shake', 'border-rose-500');
+                setTimeout(() => input.classList.remove('animate-shake', 'border-rose-500'), 450);
+                return;
+            }
+
+            state.answered = true;
+            input.disabled = true;
+            document.getElementById('btn-submit-hard').disabled = true;
+
+            const normalizedInput = rawVal.toLowerCase();
+            const q = state.currentQuestion;
+            // Confronto esatto case-insensitive con nome ufficiale o alias consentiti (glint, dune, ink, witch, yore)
+            const isCorrect = q.target.aliases.includes(normalizedInput);
+
+            if (isCorrect) {
+                input.classList.remove('border-mtg-border', 'focus:border-mtg-gold');
+                input.classList.add('border-emerald-500', 'bg-emerald-500/15', 'text-emerald-200');
+            } else {
+                input.classList.remove('border-mtg-border', 'focus:border-mtg-gold');
+                input.classList.add('border-rose-500', 'bg-rose-500/15', 'text-rose-200', 'animate-shake');
+            }
+
+            handleAnswerOutcome(isCorrect, rawVal);
+        }
+
+        function toggleHardMana(code) {
+            if (state.answered) return;
+            if (state.selectedHardMana.has(code)) {
+                state.selectedHardMana.delete(code);
+            } else {
+                state.selectedHardMana.add(code);
+            }
+
+            document.querySelectorAll('.hard-mana-btn').forEach(btn => {
+                const c = btn.dataset.mana;
+                if (state.selectedHardMana.has(c)) {
+                    btn.classList.remove('opacity-55');
+                    btn.classList.add('opacity-100', 'mana-selected-glow');
+                } else {
+                    btn.classList.remove('opacity-100', 'mana-selected-glow');
+                    btn.classList.add('opacity-55');
+                }
+            });
+        }
+
+        function submitHardMana() {
+            if (state.answered) return;
+            const picker = document.getElementById('hard-mana-picker');
+
+            if (state.selectedHardMana.size === 0) {
+                picker.classList.add('animate-shake');
+                setTimeout(() => picker.classList.remove('animate-shake'), 450);
+                return;
+            }
+
+            state.answered = true;
+            document.getElementById('btn-submit-hard').disabled = true;
+
+            const q = state.currentQuestion;
+            const selectedSorted = sortManaWUBRG(Array.from(state.selectedHardMana));
+            const isCorrect = selectedSorted.join('') === q.target.id;
+
+            // Evidenzia visivamente quali colori erano giusti/sbagliati
+            document.querySelectorAll('.hard-mana-btn').forEach(btn => {
+                btn.disabled = true;
+                const c = btn.dataset.mana;
+                const inTarget = q.target.colors.includes(c);
+                const wasSelected = state.selectedHardMana.has(c);
+
+                btn.classList.remove('mana-selected-glow', 'opacity-55');
+                if (inTarget) {
+                    btn.classList.add('opacity-100', 'ring-4', 'ring-emerald-500');
+                } else if (wasSelected && !inTarget) {
+                    btn.classList.add('opacity-100', 'ring-4', 'ring-rose-500');
+                } else {
+                    btn.classList.add('opacity-30');
+                }
+            });
+
+            const userAnswerLabel = selectedSorted.map(c => MANA_INFO[c].name).join(', ');
+            handleAnswerOutcome(isCorrect, userAnswerLabel);
+        }
+
+        /**
+         * Gestisce punteggio, feedback e interruzione immediata in Modalità Infinita
+         */
+        function handleAnswerOutcome(isCorrect, userAnswerText) {
+            const q = state.currentQuestion;
+            const feedbackBox = document.getElementById('feedback-box');
+            const feedbackIcon = document.getElementById('feedback-icon');
+            const feedbackTitle = document.getElementById('feedback-title');
+            const feedbackDetail = document.getElementById('feedback-detail');
+            const nextBtn = document.getElementById('btn-next-question');
+
+            const colorsNames = q.target.colors.map(c => MANA_INFO[c].name).join(' • ');
+
+            if (isCorrect) {
+                state.score++;
+                feedbackBox.className = 'mt-5 p-4 rounded-2xl border bg-emerald-500/10 border-emerald-500/40 animate-pop';
+                feedbackIcon.className = 'w-10 h-10 rounded-full flex items-center justify-center shrink-0 font-bold text-lg bg-emerald-500 text-mtg-bg';
+                feedbackIcon.textContent = '✓';
+                feedbackTitle.className = 'font-bold text-base text-emerald-300';
+                feedbackTitle.textContent = 'Risposta Esatta!';
+                feedbackDetail.innerHTML = `<strong class="text-white">${q.target.name}</strong> — ${colorsNames} <span class="text-slate-400">(${q.target.category})</span>`;
+
+                if (!state.infiniteMode && state.questionIndex >= state.totalQuestions) {
+                    nextBtn.textContent = 'Vedi Risultati';
+                } else {
+                    nextBtn.textContent = 'Prossima Domanda';
+                }
+            } else {
+                // Registra errore per il riepilogo finale
+                state.mistakes.push({
+                    question: q,
+                    userAnswer: userAnswerText
+                });
+
+                feedbackBox.className = 'mt-5 p-4 rounded-2xl border bg-rose-500/10 border-rose-500/40 animate-pop';
+                feedbackIcon.className = 'w-10 h-10 rounded-full flex items-center justify-center shrink-0 font-bold text-lg bg-rose-500 text-white';
+                feedbackIcon.textContent = '✕';
+                feedbackTitle.className = 'font-bold text-base text-rose-300';
+                feedbackTitle.textContent = 'Risposta Errata!';
+                feedbackDetail.innerHTML = `La risposta corretta era <strong class="text-white">${q.target.name}</strong> (${colorsNames})`;
+
+                if (state.infiniteMode) {
+                    // In modalità infinita al primo errore la partita termina
+                    nextBtn.textContent = 'Vedi Punteggio Finale';
+                    nextBtn.onclick = () => endQuiz(true);
+                } else if (state.questionIndex >= state.totalQuestions) {
+                    nextBtn.textContent = 'Vedi Risultati';
+                    nextBtn.onclick = () => nextQuestion();
+                } else {
+                    nextBtn.textContent = 'Prossima Domanda';
+                    nextBtn.onclick = () => nextQuestion();
+                }
+            }
+
+            if (isCorrect) {
+                nextBtn.onclick = () => nextQuestion();
+            }
+
+            feedbackBox.classList.remove('hidden');
+        }
+
+        /**
+         * 8. SCHERMATA RISULTATI FINALI
+         */
+        function endQuiz(endedByInfiniteMistake) {
+            state.isPlaying = false;
+            showScreen('results');
+
+            const trophyEl = document.getElementById('results-trophy');
+            const titleEl = document.getElementById('results-title');
+            const subtitleEl = document.getElementById('results-subtitle');
+            const scoreLabelEl = document.getElementById('results-score-label');
+            const scoreValueEl = document.getElementById('results-score-value');
+            const rankMsgEl = document.getElementById('results-rank-message');
+
+            if (state.infiniteMode) {
+                // Aggiorna record in localStorage se superato
+                let isNewRecord = false;
+                if (state.score > state.bestInfiniteStreak) {
+                    state.bestInfiniteStreak = state.score;
+                    isNewRecord = true;
+                    document.getElementById('best-streak-display').textContent = state.bestInfiniteStreak;
+                    try {
+                        localStorage.setItem('mtg_mana_quiz_best_streak', String(state.bestInfiniteStreak));
+                    } catch (e) {}
+                }
+
+                trophyEl.textContent = isNewRecord ? '👑' : '🔥';
+                titleEl.textContent = 'Serie Interrotta!';
+                subtitleEl.textContent = isNewRecord && state.score > 0
+                    ? 'Nuovo record personale nella Modalità Infinita!'
+                    : 'Modalità Infinita terminata al primo errore';
+                scoreLabelEl.textContent = 'Risposte Consecutive Corrette';
+                scoreValueEl.textContent = `${state.score}`;
+
+                if (state.score === 0) {
+                    rankMsgEl.textContent = 'Subito in salita! Riprova per avviare la tua serie.';
+                } else if (state.score < 5) {
+                    rankMsgEl.textContent = 'Buon inizio! Continua ad esercitarti per allungare la serie.';
+                } else if (state.score < 15) {
+                    rankMsgEl.textContent = 'Ottima padronanza dei colori del mana!';
+                } else {
+                    rankMsgEl.textContent = 'Incredibile! Sei un vero Planeswalker del Multiverso!';
+                }
+            } else {
+                // Modalità Standard (10 domande)
+                scoreLabelEl.textContent = 'Punteggio Finale';
+                scoreValueEl.textContent = `${state.score} / ${state.totalQuestions}`;
+                subtitleEl.textContent = state.hardMode ? 'Completato in Modalità Difficile' : 'Completato in Modalità Standard';
+
+                if (state.score === 10) {
+                    trophyEl.textContent = '👑';
+                    titleEl.textContent = 'Perfezione Assoluta!';
+                    rankMsgEl.textContent = '10 su 10! Conosci ogni combinazione di mana a memoria.';
+                } else if (state.score >= 8) {
+                    trophyEl.textContent = '🏆';
+                    titleEl.textContent = 'Ottimo Risultato!';
+                    rankMsgEl.textContent = 'Ci sei quasi, hai una conoscenza solida di Ravnica, Alara e Tarkir.';
+                } else if (state.score >= 5) {
+                    trophyEl.textContent = '⚔️';
+                    titleEl.textContent = 'Buon Allenamento!';
+                    rankMsgEl.textContent = 'Sei sulla strada giusta. Dai un’occhiata agli errori qui sotto!';
+                } else {
+                    trophyEl.textContent = '📜';
+                    titleEl.textContent = 'Serve un po’ di Ripasso';
+                    rankMsgEl.textContent = 'Nessun problema: ripeti il quiz per memorizzare gilde e clan!';
+                }
+            }
+
+            // Popola lista errori per facilitare la memorizzazione
+            const mistakesSection = document.getElementById('mistakes-section');
+            const mistakesList = document.getElementById('mistakes-list');
+            const mistakesBadge = document.getElementById('mistakes-count-badge');
+
+            if (state.mistakes.length > 0) {
+                mistakesSection.classList.remove('hidden');
+                mistakesBadge.textContent = state.mistakes.length;
+                mistakesList.innerHTML = state.mistakes.map(m => {
+                    const q = m.question;
+                    const promptSummary = q.mode === 'rebus'
+                        ? `Rebus: ${q.baseCombo.name} + ${MANA_INFO[q.addedMana].name}`
+                        : (q.mode === 'name-to-symbol' ? `Simboli di ${q.target.name}` : `Combinazione ${q.target.colors.join('')}`);
+
+                    return `
+                        <div class="bg-mtg-bg/80 border border-mtg-border rounded-2xl p-3 flex items-center justify-between gap-3">
+                            <div class="min-w-0">
+                                <div class="text-[11px] text-slate-400 truncate">${promptSummary}</div>
+                                <div class="font-display font-bold text-sm text-white">${q.target.name}</div>
+                                <div class="text-xs text-rose-400 truncate">Tua risposta: ${escapeHTML(m.userAnswer)}</div>
+                            </div>
+                            <div class="shrink-0">
+                                ${renderManaIconsHTML(q.target.colors, 'w-7 h-7')}
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                mistakesSection.classList.add('hidden');
+            }
+        }
+
+        function escapeHTML(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+    </script>
+</body>
+</html>
